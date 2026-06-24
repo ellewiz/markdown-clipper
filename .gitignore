@@ -1,0 +1,7 @@
+.DS_Store
+# Generated Xcode project (re-create with ./build.sh)
+xcode/
+# Xcode build artifacts, in case you build in place
+*.xcuserstate
+build/
+DerivedData/
