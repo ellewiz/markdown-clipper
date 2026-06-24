@@ -3,6 +3,7 @@
 [![Repo](https://img.shields.io/badge/GitHub-ellewiz%2Fmarkdown--clipper-181717?logo=github&logoColor=white)](https://github.com/ellewiz/markdown-clipper)
 [![Safari Web Extension](https://img.shields.io/badge/Safari-Web%20Extension-1B88CA?logo=safari&logoColor=white)](https://github.com/ellewiz/markdown-clipper)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-4f46e5)](extension/manifest.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e)](LICENSE)
 
 A Safari extension that adds **right-click → Save as Markdown** to any web page.
 
@@ -36,39 +37,65 @@ build.sh              ← wraps extension/ into an Xcode project
 generate_icons.py     ← regenerates the icon set (needs Pillow)
 ```
 
-## Installing it (one-time setup)
+## Building & installing
 
-Safari only loads extensions that are wrapped in an app and built with Xcode.
-Xcode is already installed on this machine, so you can go straight to building.
+Safari only loads extensions that are wrapped in an app and built with Xcode, so
+there are a few one-time steps.
+
+**Prerequisite:** macOS with **Xcode** installed (free, from the Mac App Store —
+the standalone Command Line Tools are *not* enough).
 
 ### 1. Generate the Xcode project
 
 ```bash
-cd ~/Projects/markdown-clipper
+git clone https://github.com/ellewiz/markdown-clipper.git
+cd markdown-clipper
 ./build.sh
 ```
 
 This runs Apple's `safari-web-extension-converter` and produces
-`xcode/Markdown Clipper/Markdown Clipper.xcodeproj`. The script finds Xcode even
-though `xcode-select` still points at the Command Line Tools, so no `sudo` is
-needed. (If you ever want to make Xcode the default toolchain system-wide:
-`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.)
+`xcode/Markdown Clipper/Markdown Clipper.xcodeproj`. The script locates Xcode
+automatically, even if `xcode-select` still points at the Command Line Tools, so
+no `sudo` is needed.
+
+> **Building your own copy?** Change the bundle identifier near the bottom of
+> `build.sh` to your own namespace (e.g. `com.yourname.Markdown-Clipper`) so it's
+> unique to you. Keep the app and extension IDs consistent — see the comment in
+> `build.sh`.
 
 ### 2. Build and run
 
-1. Open that `.xcodeproj` in Xcode.
+1. Open the generated `.xcodeproj` in Xcode.
 2. With the **Markdown Clipper** scheme selected, press **Run** (⌘R). A tiny
    container app launches — you can quit it; building is what matters.
 
+If Xcode shows a signing error, see [Signing](#signing-recommended) below.
+
 ### 3. Enable it in Safari
 
-1. Safari ▸ **Settings…** ▸ **Extensions** → tick **Markdown Clipper**.
-2. For local (unsigned) builds you must first enable the developer setting:
-   Safari ▸ Settings ▸ **Advanced** → "Show features for web developers", then
-   the **Developer** menu → **Allow Unsigned Extensions**. (This resets each time
-   you quit Safari; re-enable after a restart.)
-3. Click the extension and grant it access to websites (**Always Allow on Every
-   Website** is simplest; it only ever reads a page when you pick a menu item).
+1. Safari ▸ Settings ▸ **Advanced** → enable "Show features for web developers".
+2. Safari ▸ **Develop** menu → **Allow Unsigned Extensions** (needed for local
+   unsigned builds; it resets every time you quit Safari).
+3. Safari ▸ Settings ▸ **Extensions** → tick **Markdown Clipper**, then grant it
+   website access (**Always Allow on Every Website** is simplest; it only ever
+   reads a page when you actually pick a menu item).
+
+### Signing (recommended)
+
+The unsigned-build flow means re-enabling "Allow Unsigned Extensions" after every
+Safari restart. To make the extension stick permanently, sign it with a free
+Apple ID:
+
+1. In Xcode, select the project ▸ the **Markdown Clipper** target ▸ **Signing &
+   Capabilities**.
+2. Tick **Automatically manage signing** and pick your **Team** (add your Apple ID
+   under Xcode ▸ Settings ▸ Accounts if needed — a free *Personal Team* works).
+3. Repeat for the **Markdown Clipper Extension** target, using the same Team.
+4. Press **Run** (⌘R) again. The extension is now signed and survives restarts —
+   no more toggling "Allow Unsigned Extensions".
+
+If you hit "Failed to register bundle identifier", change the bundle ID to your
+own namespace (step 1) for **both** targets and rebuild.
 
 ## Using it
 
@@ -92,7 +119,9 @@ and the `.md` lands in your Downloads folder.
 - **iOS too:** drop `--macos-only` from `build.sh`.
 - **Change the bundle ID / app name:** edit the flags in `build.sh`.
 
-## Licenses
+## License
+
+Released under the [MIT License](LICENSE).
 
 Bundled third-party code in `extension/lib/`:
 [Turndown](https://github.com/mixmark-io/turndown) (MIT),
