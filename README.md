@@ -1,5 +1,9 @@
 # Markdown Clipper
 
+[![Repo](https://img.shields.io/badge/GitHub-ellewiz%2Fmarkdown--clipper-181717?logo=github&logoColor=white)](https://github.com/ellewiz/markdown-clipper)
+[![Safari Web Extension](https://img.shields.io/badge/Safari-Web%20Extension-1B88CA?logo=safari&logoColor=white)](https://github.com/ellewiz/markdown-clipper)
+[![Manifest V3](https://img.shields.io/badge/Manifest-V3-4f46e5)](extension/manifest.json)
+
 A Safari extension that adds **right-click → Save as Markdown** to any web page.
 
 - **Save page as Markdown** — extracts the readable article (via Mozilla
