@@ -2,21 +2,16 @@
 //
 // Owns the two right-click menu items and, when one is clicked, injects the
 // vendored libraries plus content.js into the active tab and asks content.js to
-// do the work. We inject on demand (rather than declaring a persistent content
-// script) so pages you never clip pay no cost.
+// save (window.__mdClipperRun). The toolbar button is handled separately by the
+// popup (popup.html / popup.js) and needs nothing here.
 
-const api = globalThis.browser || globalThis.chrome; // Safari exposes both; prefer promise-based `browser`.
+const api = globalThis.browser || globalThis.chrome; // Safari exposes both; prefer `browser`.
 
 const MENU = {
   ARTICLE: "md-clip-article",
   SELECTION: "md-clip-selection",
 };
 
-// Files injected into the page, in dependency order:
-//   Readability        -> article extraction
-//   turndown           -> HTML -> Markdown
-//   turndown-plugin-gfm -> tables / strikethrough / task lists (depends on turndown)
-//   content.js         -> defines window.__mdClipperRun()
 const INJECT_FILES = [
   "lib/Readability.js",
   "lib/turndown.js",
@@ -52,7 +47,6 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
 
   const mode = info.menuItemId === MENU.SELECTION ? "selection" : "article";
   const target = { tabId: tab.id };
-  // Clip from the exact frame the user clicked in (e.g. an embedded iframe).
   if (typeof info.frameId === "number") target.frameIds = [info.frameId];
 
   try {
@@ -63,8 +57,34 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
       args: [mode],
     });
   } catch (e) {
-    // Most often: the page is a privileged URL Safari won't let extensions touch
-    // (Start Page, Settings, the Extensions gallery, etc.).
+    // Most often: a privileged URL Safari won't let extensions touch.
     console.error("Markdown Clipper: could not run on this page —", e);
   }
+});
+
+// Toolbar button. The action popup can't trigger downloads in Safari, so instead
+// we extract here (we hold the user gesture + activeTab), stash the result, and
+// open a real extension tab (save.html) that does the download on a button click
+// — a normal tab context Safari does allow to download.
+api.action.onClicked.addListener(async (tab) => {
+  if (!tab || tab.id == null) return;
+
+  let payload;
+  try {
+    await api.scripting.executeScript({ target: { tabId: tab.id }, files: INJECT_FILES });
+    const results = await api.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => window.__mdClipperExtract("article"),
+    });
+    payload = (results && results[0] && results[0].result) || {
+      ok: false,
+      reason: "could not read this page",
+    };
+  } catch (e) {
+    payload = { ok: false, reason: (e && e.message) || String(e) };
+  }
+
+  const id = crypto.randomUUID();
+  await api.storage.local.set({ ["clip_" + id]: payload });
+  await api.tabs.create({ url: api.runtime.getURL("save.html#" + id), active: true });
 });

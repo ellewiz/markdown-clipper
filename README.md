@@ -5,14 +5,19 @@
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-4f46e5)](extension/manifest.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e)](LICENSE)
 
-A Safari extension that adds **right-click → Save as Markdown** to any web page.
+A Safari extension that saves any web page as clean Markdown — via **right-click**
+or a **toolbar button**.
 
-- **Save page as Markdown** — extracts the readable article (via Mozilla
-  Readability, stripping nav/ads/sidebars) and converts it to clean Markdown.
-- **Save selection as Markdown** — appears when you have text selected; saves
-  just that selection, with formatting/links preserved.
+- **Right-click ▸ Save page as Markdown** — extracts the readable article (via
+  Mozilla Readability, stripping nav/ads/sidebars) and converts it to clean
+  Markdown.
+- **Right-click ▸ Save selection as Markdown** — appears when text is selected;
+  saves just that selection, with formatting/links preserved.
+- **Toolbar button** — opens a small Save page and downloads the article from the
+  extension's own context, so it works even on sites that block in-page downloads
+  (see [Locked-down sites](#locked-down-sites) below).
 
-Each save downloads a `.md` file named after the page title, with a small header:
+Each save produces a `.md` file named after the page title, with a small header:
 
 ```markdown
 # Article Title
@@ -29,8 +34,9 @@ The article body, as Markdown…
 ```
 extension/            ← the web extension itself (this is what Safari loads)
   manifest.json
-  background.js       ← creates the menu items, injects the worker on click
-  content.js          ← extracts content, converts to Markdown, downloads it
+  background.js       ← menu items + toolbar button; injects the worker on use
+  content.js          ← extracts content and converts it to Markdown
+  save.html/save.js   ← the toolbar button's Save page (does the download)
   lib/                ← vendored Readability + Turndown (+ GFM plugin)
   images/             ← icons
 build.sh              ← wraps extension/ into an Xcode project
@@ -115,12 +121,27 @@ you change anything under `extension/`.
 
 ## Using it
 
-Right-click anywhere on a page → **Save page as Markdown**. Select text first and
-right-click → **Save selection as Markdown**. A toast confirms the saved filename,
-and the `.md` lands in your Downloads folder.
+**Right-click** anywhere on a page → **Save page as Markdown** (or select text
+first → **Save selection as Markdown**). A toast confirms the filename and the
+`.md` lands in your Downloads folder.
+
+Or click the **toolbar button** to open a small Save page, then **Download .md**.
 
 > Safari blocks extensions on privileged pages (Start Page, Settings, the
-> Extensions gallery). The menu item does nothing there — that's expected.
+> Extensions gallery). Both actions do nothing there — that's expected.
+
+### Locked-down sites
+
+Some sites (e.g. Yahoo) send a CSP `sandbox` that forbids the browser from
+downloading *anything* from the page, and Safari has no extension `downloads` API
+to work around it. The extension handles this honestly:
+
+- **Right-click** detects the block and **copies the Markdown to your clipboard**
+  instead (the toast says so) — paste it into a new `.md` file.
+- **The toolbar button always saves a real file**, because it downloads from the
+  extension's own Save page, which the site's CSP can't touch. The first time,
+  Safari asks "Do you want to allow downloads…?" — click **Allow** (it's a
+  one-time prompt for the extension's Save page).
 
 ## Maintenance
 

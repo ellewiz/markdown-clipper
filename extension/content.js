@@ -1,22 +1,27 @@
 // Markdown Clipper — content worker (runs in the page's isolated world).
 //
-// Injected on demand by background.js, which first loads Readability + Turndown
-// into the same world. This file only DEFINES window.__mdClipperRun(mode); the
-// background then calls it with "article" or "selection". Keeping it as a named
-// function (rather than auto-running) lets the background pass the chosen mode.
+// Defines two globals on injection:
+//   window.__mdClipperExtract(mode) -> { ok, filename, markdown, reason }
+//        Pure extraction (Readability + Turndown), no saving. Used by the toolbar
+//        popup, which downloads the result from the extension's own context — so
+//        it works even on pages that forbid downloads (e.g. Yahoo's CSP sandbox).
+//   window.__mdClipperRun(mode)
+//        Used by the right-click menu. Saves via an in-page download, but if the
+//        page's CSP sandbox blocks downloads it falls back to the clipboard.
+//        Shows an on-page toast either way.
 
 (function () {
-  if (window.__mdClipperRun) return; // Already injected into this world; reuse it.
+  if (window.__mdClipperExtract) return; // Already injected in this world.
 
   // --- helpers -------------------------------------------------------------
 
   function sanitizeFilename(name) {
     return (name || "")
-      .replace(/[\x00-\x1f\x7f]/g, "")   // strip control chars
-      .replace(/[\/\\?%*:|"<>]/g, "-")   // illegal on macOS / cross-platform
+      .replace(/[\x00-\x1f\x7f]/g, "")
+      .replace(/[\/\\?%*:|"<>]/g, "-")
       .replace(/\s+/g, " ")
       .trim()
-      .replace(/^[.\s]+|[.\s]+$/g, "")    // no leading/trailing dots or spaces
+      .replace(/^[.\s]+|[.\s]+$/g, "")
       .slice(0, 120) || "page";
   }
 
@@ -29,7 +34,6 @@
       emDelimiter: "*",
       linkStyle: "inlined",
     });
-    // GFM tables, strikethrough, and task lists when the plugin loaded.
     if (window.turndownPluginGfm && window.turndownPluginGfm.gfm) {
       td.use(window.turndownPluginGfm.gfm);
     }
@@ -37,68 +41,31 @@
     return td;
   }
 
-  // Lightweight on-page confirmation, since extensions are otherwise silent.
   function toast(message, isError) {
     try {
       const el = document.createElement("div");
       el.textContent = message;
       Object.assign(el.style, {
-        position: "fixed",
-        left: "50%",
-        bottom: "24px",
-        transform: "translateX(-50%)",
-        zIndex: "2147483647",
-        maxWidth: "80vw",
-        padding: "10px 16px",
-        borderRadius: "10px",
-        background: isError ? "#b91c1c" : "#111827",
-        color: "#ffffff",
+        position: "fixed", left: "50%", bottom: "24px",
+        transform: "translateX(-50%)", zIndex: "2147483647", maxWidth: "80vw",
+        padding: "10px 16px", borderRadius: "10px",
+        background: isError ? "#b91c1c" : "#111827", color: "#ffffff",
         font: "500 13px/1.3 -apple-system, system-ui, sans-serif",
-        boxShadow: "0 6px 24px rgba(0,0,0,.35)",
-        whiteSpace: "nowrap",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        opacity: "0",
-        transition: "opacity .18s ease",
+        boxShadow: "0 6px 24px rgba(0,0,0,.35)", whiteSpace: "nowrap",
+        overflow: "hidden", textOverflow: "ellipsis",
+        opacity: "0", transition: "opacity .18s ease",
       });
       document.documentElement.appendChild(el);
       requestAnimationFrame(() => { el.style.opacity = "1"; });
-      setTimeout(() => {
-        el.style.opacity = "0";
-        setTimeout(() => el.remove(), 250);
-      }, 2200);
+      setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 250); }, 2400);
     } catch (_) { /* never let UI feedback break the save */ }
   }
 
-  function downloadMarkdown(filename, text) {
-    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.style.display = "none";
-    document.documentElement.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      a.remove();
-      URL.revokeObjectURL(url);
-    }, 1000);
-  }
-
-  // --- content extraction --------------------------------------------------
-
   function toAbsolute(value, base) {
     if (!value) return value;
-    try {
-      return new URL(value, base).href;
-    } catch (_) {
-      return value;
-    }
+    try { return new URL(value, base).href; } catch (_) { return value; }
   }
 
-  // Rewrite relative links/images to absolute URLs. Parses into an inert
-  // document (no network fetches) and resolves against the page's base URL —
-  // so this doesn't depend on Readability or on a clone preserving its base.
   function absolutizeHtml(html) {
     if (!html) return "";
     const base = document.baseURI;
@@ -124,7 +91,6 @@
   }
 
   function extractArticle() {
-    // Readability mutates the document it parses, so hand it a deep clone.
     try {
       const clone = document.cloneNode(true);
       const article = new Readability(clone).parse();
@@ -138,13 +104,8 @@
     } catch (e) {
       console.warn("Markdown Clipper: Readability failed, using fallback.", e);
     }
-    // Fallback when Readability finds nothing usable.
     const root = document.querySelector("article, main") || document.body;
-    return {
-      title: document.title,
-      html: absolutizeHtml(root ? root.innerHTML : ""),
-      byline: null,
-    };
+    return { title: document.title, html: absolutizeHtml(root ? root.innerHTML : ""), byline: null };
   }
 
   function header(title, byline) {
@@ -157,36 +118,96 @@
     return lines.join("\n");
   }
 
-  // --- entry point ---------------------------------------------------------
+  function buildMarkdown(mode) {
+    let title, html, byline = null;
+    if (mode === "selection") {
+      html = getSelectionHtml();
+      if (!html) return { ok: false, reason: "nothing selected" };
+      title = document.title;
+    } else {
+      const art = extractArticle();
+      title = art.title; html = art.html; byline = art.byline;
+    }
+    const body = buildConverter().turndown(html || "").trim();
+    if (!body) return { ok: false, reason: "no content found" };
+    const suffix = mode === "selection" ? " (selection)" : "";
+    const markdown = header((title || "Untitled") + suffix, byline) + body + "\n";
+    const filename = sanitizeFilename(title) + (mode === "selection" ? "-selection" : "") + ".md";
+    return { ok: true, filename, markdown };
+  }
 
-  window.__mdClipperRun = function (mode) {
+  // Detect a CSP `sandbox` that omits `allow-downloads` — then no in-page save
+  // can work. Checks the meta CSP and, async, the response header CSP.
+  async function downloadsBlocked() {
+    let csp = "";
+    document.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]').forEach((m) => {
+      csp += " " + (m.getAttribute("content") || "");
+    });
     try {
-      let title, html, byline = null;
+      const r = await fetch(location.href, { method: "GET", cache: "force-cache" });
+      const h = r.headers.get("content-security-policy");
+      if (h) csp += " " + h;
+    } catch (_) { /* header unreadable — fall through */ }
+    const m = /sandbox([^;]*)/i.exec(csp);
+    return m ? !/allow-downloads/i.test(m[1]) : false;
+  }
 
-      if (mode === "selection") {
-        html = getSelectionHtml();
-        if (!html) { toast("Markdown Clipper: nothing selected", true); return; }
-        title = document.title;
-      } else {
-        const art = extractArticle();
-        title = art.title;
-        html = art.html;
-        byline = art.byline;
+  function inPageDownload(filename, markdown) {
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename; a.style.display = "none";
+    document.documentElement.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+  }
+
+  async function copyToClipboard(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.documentElement.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch (_) { return false; }
+  }
+
+  // --- entry points --------------------------------------------------------
+
+  // Used by the toolbar popup: extract only, never save here.
+  window.__mdClipperExtract = function (mode) {
+    try { return buildMarkdown(mode); }
+    catch (e) { return { ok: false, reason: (e && e.message) || String(e) }; }
+  };
+
+  // Used by the right-click menu: save in-page, or fall back to the clipboard.
+  window.__mdClipperRun = async function (mode) {
+    try {
+      const r = buildMarkdown(mode);
+      if (!r.ok) { toast("Markdown Clipper: " + r.reason, true); return; }
+
+      if (await downloadsBlocked()) {
+        const copied = await copyToClipboard(r.markdown);
+        toast(
+          copied
+            ? "This site blocks downloads — Markdown copied to clipboard"
+            : "This site blocks saving — use the toolbar button instead",
+          true
+        );
+        return;
       }
 
-      const body = buildConverter().turndown(html || "").trim();
-      if (!body) { toast("Markdown Clipper: no content found", true); return; }
-
-      const suffix = mode === "selection" ? " (selection)" : "";
-      const markdown = header((title || "Untitled") + suffix, byline) + body + "\n";
-      const filename =
-        sanitizeFilename(title) + (mode === "selection" ? "-selection" : "") + ".md";
-
-      downloadMarkdown(filename, markdown);
-      toast("Saved " + filename);
+      inPageDownload(r.filename, r.markdown);
+      toast("Saved " + r.filename);
     } catch (e) {
       console.error("Markdown Clipper:", e);
-      toast("Markdown Clipper: failed — " + (e && e.message ? e.message : e), true);
+      toast("Markdown Clipper: failed — " + ((e && e.message) || e), true);
     }
   };
 })();

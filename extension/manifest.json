@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Markdown Clipper",
-  "version": "1.0",
-  "description": "Right-click any web page to save it as a clean Markdown file.",
+  "version": "1.3",
+  "description": "Right-click any web page — or use the toolbar button — to save it as a clean Markdown file.",
   "icons": {
     "16": "images/icon-16.png",
     "32": "images/icon-32.png",
@@ -12,7 +12,15 @@
     "256": "images/icon-256.png",
     "512": "images/icon-512.png"
   },
-  "permissions": ["contextMenus", "scripting", "activeTab"],
+  "permissions": ["contextMenus", "scripting", "activeTab", "storage"],
+  "action": {
+    "default_title": "Save page as Markdown",
+    "default_icon": {
+      "16": "images/icon-16.png",
+      "32": "images/icon-32.png",
+      "48": "images/icon-48.png"
+    }
+  },
   "background": {
     "service_worker": "background.js"
   }

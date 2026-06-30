@@ -1,4 +1,6 @@
 .DS_Store
+# Local signing team id, seeded by install.sh (don't commit your Team ID)
+.devteam
 # Generated Xcode project (re-create with ./build.sh)
 xcode/
 # Xcode build artifacts, in case you build in place

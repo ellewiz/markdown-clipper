@@ -2,28 +2,25 @@
 # Build a SIGNED Release of the extension and install it to /Applications, where
 # it persists across Xcode cleans, DerivedData purges, and Safari restarts.
 #
-# Why this exists: Xcode's Run (Cmd-R) builds into a throwaway DerivedData cache.
-# When that cache is cleaned, the app — and the Safari extension embedded inside
-# it — disappears from Safari. Installing to /Applications gives it a stable home.
+# It regenerates the Xcode project from ./extension first, so any files you ADD or
+# remove under extension/ (not just edits) are included — then signs the build
+# with your Apple Developer Team and drops the app in /Applications.
 #
-# Signing: uses whatever Team and signing style are configured in the Xcode
-# project (set it once in Xcode > target > Signing & Capabilities; a free personal
-# Apple ID team is fine). A signed build does NOT need Safari's "Allow Unsigned
-# Extensions" toggle and stays enabled across restarts.
-#
-# Prerequisite: run ./build.sh once first to generate the ./xcode project.
+# Signing Team: remembered in .devteam (gitignored). On a fresh checkout, set it
+# once — either:
+#     MDC_TEAM=YOURTEAMID ./install.sh
+# or open the project in Xcode, set the Team under Signing & Capabilities, then
+# run ./install.sh (it reads the Team from the project). Find your Team ID in
+# Xcode > Settings > Accounts. A free personal team works.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 PROJECT="xcode/Markdown Clipper/Markdown Clipper.xcodeproj"
+PBX="$PROJECT/project.pbxproj"
 SCHEME="Markdown Clipper"
 APP_NAME="Markdown Clipper.app"
-
-if [ ! -d "$PROJECT" ]; then
-  echo "error: '$PROJECT' not found. Run ./build.sh first to generate it."
-  exit 1
-fi
+TEAM_FILE=".devteam"
 
 # Use full Xcode even if `xcode-select` still points at the Command Line Tools.
 if ! xcrun --find xcodebuild >/dev/null 2>&1 \
@@ -31,20 +28,37 @@ if ! xcrun --find xcodebuild >/dev/null 2>&1 \
   export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 fi
 
+# Resolve the signing Team: env var > saved file > current project.
+TEAM="${MDC_TEAM:-}"
+[ -z "$TEAM" ] && [ -f "$TEAM_FILE" ] && TEAM="$(cat "$TEAM_FILE")"
+[ -z "$TEAM" ] && [ -f "$PBX" ] && \
+  TEAM="$(grep -m1 'DEVELOPMENT_TEAM = ' "$PBX" | sed -E 's/.*DEVELOPMENT_TEAM = "?([A-Z0-9]+)"?;.*/\1/')"
+# A valid Apple Team ID is 10 alphanumerics; reject anything else.
+if ! printf '%s' "$TEAM" | grep -qE '^[A-Z0-9]{10}$'; then
+  echo "error: no valid signing Team found."
+  echo "Set it once with:  MDC_TEAM=YOURTEAMID ./install.sh"
+  echo "(Team ID is in Xcode > Settings > Accounts, or a prior Signing & Capabilities setup.)"
+  exit 1
+fi
+printf '%s\n' "$TEAM" > "$TEAM_FILE"
+
+# Regenerate the Xcode project so added/removed extension files are picked up.
+echo "Regenerating Xcode project from ./extension ..."
+./build.sh >/dev/null
+
 BUILD_DIR="$(mktemp -d)"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 
-echo "Building signed Release (this can take a minute)..."
+echo "Building signed Release (Team $TEAM) ..."
 xcrun xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
   -destination 'platform=macOS' \
   -derivedDataPath "$BUILD_DIR" \
-  -allowProvisioningUpdates \
+  DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates \
   build >/dev/null
 
 SRC="$BUILD_DIR/Build/Products/Release/$APP_NAME"
 if [ ! -d "$SRC" ]; then
   echo "error: build did not produce '$SRC'."
-  echo "Open the project in Xcode and check Signing & Capabilities (a Team must be set)."
   exit 1
 fi
 
@@ -56,17 +70,14 @@ if [ ! -w "$DEST_DIR" ]; then
 fi
 DEST="$DEST_DIR/$APP_NAME"
 
-# Replace any existing copy (quit it first so the bundle isn't in use).
 osascript -e 'tell application "Markdown Clipper" to quit' >/dev/null 2>&1 || true
 rm -rf "$DEST"
 cp -R "$SRC" "$DEST_DIR/"
 
-# Launch once so the system registers the embedded Safari extension.
 open "$DEST"
 
+VER="$(plutil -extract CFBundleShortVersionString raw "$DEST/Contents/Info.plist" 2>/dev/null || echo '?')"
 echo
-echo "Installed: $DEST"
-echo "Verify:    pluginkit -m -i com.lwizinski.Markdown-Clipper.Extension"
-echo
+echo "Installed: $DEST  (version $VER)"
 echo "Final step: Safari > Settings > Extensions > tick 'Markdown Clipper'."
 echo "It's signed, so it persists across restarts (no 'Allow Unsigned Extensions')."
