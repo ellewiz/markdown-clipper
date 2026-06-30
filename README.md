@@ -34,6 +34,7 @@ extension/            ← the web extension itself (this is what Safari loads)
   lib/                ← vendored Readability + Turndown (+ GFM plugin)
   images/             ← icons
 build.sh              ← wraps extension/ into an Xcode project
+install.sh            ← builds a signed Release and installs it to /Applications
 generate_icons.py     ← regenerates the icon set (needs Pillow)
 ```
 
@@ -96,6 +97,21 @@ Apple ID:
 
 If you hit "Failed to register bundle identifier", change the bundle ID to your
 own namespace (step 1) for **both** targets and rebuild.
+
+### Durable install (recommended)
+
+Xcode's **Run** builds into a throwaway `DerivedData` cache — when that's cleaned,
+the app (and the extension inside it) vanishes from Safari. Once you've set up
+signing above, install a proper copy to `/Applications` instead:
+
+```bash
+./install.sh
+```
+
+This builds a signed Release, copies the app to `/Applications` (so it survives
+Xcode cleans and Safari restarts), and launches it once to register the extension.
+Then enable it in Safari ▸ Settings ▸ Extensions. Re-run `./install.sh` whenever
+you change anything under `extension/`.
 
 ## Using it
 
